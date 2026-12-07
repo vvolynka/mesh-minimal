@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Сборка только клиента (APK). Сервер логов собирается отдельно:
-#   tools/build_server.sh
+# Сборка клиента (APK) в одном из двух вариантов:
+#   debug   — отправляет логи на локальный сервер, не минифицирован;
+#   release — логи только на устройстве, минифицирован.
+# Сервер логов собирается отдельно: tools/build_server.sh
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -22,8 +24,8 @@ case "$VARIANT" in
     ;;
   release)
     ./gradlew assembleRelease
-    SRC="$ROOT/app/build/outputs/apk/release/app-release-unsigned.apk"
-    DST="$DIST/app-release-unsigned.apk"
+    SRC="$ROOT/app/build/outputs/apk/release/app-release.apk"
+    DST="$DIST/app-release.apk"
     ;;
   *)
     echo "Использование: $0 [debug|release]" >&2
@@ -33,13 +35,6 @@ esac
 
 cp "$SRC" "$DST"
 
-# Если серверный бандл уже собран, кладём свежий debug APK и туда.
-if [[ "$VARIANT" == "debug" && -d "$ROOT/dist/server" ]]; then
-  cp "$DST" "$ROOT/dist/server/app-debug.apk"
-fi
-
 echo
 echo "Клиент собран: $DST"
-if [[ "$VARIANT" == "debug" ]]; then
-  echo "Установка: adb install -r \"$DST\""
-fi
+echo "Установка: adb install -r \"$DST\""

@@ -5,7 +5,7 @@
 Что умеет:
   * принимает логи от debug-сборки приложения (POST /log);
   * показывает их в терминале и в браузере (http://<ip>:8765/);
-  * отдаёт debug APK по ссылке /app-debug.apk;
+  * ссылка на APK ведёт в GitHub Releases (сам сервер файлы не раздаёт);
   * отвечает на UDP-широковещательный запрос, чтобы приложение само
     находило ноутбук в локальной сети.
 
@@ -30,11 +30,12 @@ from urllib.parse import parse_qs, urlparse
 ROOT = Path(__file__).resolve().parent.parent
 MAX_LOGS = 5000
 DISCOVERY_TOKEN = b"MESHLOG_DISCOVER_V1"
+GITHUB_REPO = "https://github.com/vvolynka/mesh-minimal"
+RELEASES_URL = f"{GITHUB_REPO}/releases/latest"
 
 logs: deque[dict] = deque(maxlen=MAX_LOGS)
 logs_lock = threading.Lock()
 next_log_id = 0
-apk_path = ROOT / "app/build/outputs/apk/debug/app-debug.apk"
 
 LEVEL_COLORS = {
     "V": "\033[90m",
@@ -117,12 +118,13 @@ def normalize_entry(raw: object, remote: str) -> dict:
     return entry
 
 
-def build_page(port: int, ips: list[str], apk: Path) -> str:
+def build_page(port: int, ips: list[str]) -> str:
     primary = ips[0] if ips else "127.0.0.1"
     page = HTML_PAGE
     page = page.replace("__HOST__", primary)
     page = page.replace("__PORT__", str(port))
-    page = page.replace("__APK_NAME__", apk.name)
+    page = page.replace("__RELEASES_URL__", RELEASES_URL)
+    page = page.replace("__REPO_URL__", GITHUB_REPO)
     return page
 
 
@@ -204,10 +206,10 @@ HTML_PAGE = """<!doctype html>
   <h1>MeshClient · отладочные логи</h1>
   <div class="sub">
     Сервер: <a href="http://__HOST__:__PORT__/">http://__HOST__:__PORT__/</a>
-    · APK: <a href="/app-debug.apk">/app-debug.apk</a>
+    · Исходники: <a href="__REPO_URL__">GitHub</a>
   </div>
   <div class="toolbar">
-    <a class="button apk" href="/app-debug.apk">⬇ Скачать __APK_NAME__</a>
+    <a class="button apk" href="__RELEASES_URL__">⬇ Скачать APK на GitHub</a>
     <input id="filter" type="search" placeholder="Фильтр по тексту, тегу или уровню…">
     <button id="pause">⏸ Пауза</button>
     <button id="clear">Очистить</button>
@@ -368,7 +370,7 @@ class Handler(BaseHTTPRequestHandler):
         path = parsed.path
         if path == "/":
             ips = detect_lan_ips()
-            html = build_page(self.server.server_port, ips, apk_path)
+            html = build_page(self.server.server_port, ips)
             self._send_text(200, html, "text/html; charset=utf-8")
         elif path == "/api/logs":
             after = 0
@@ -383,24 +385,19 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, {"entries": entries, "next": next_id, "total": total})
         elif path == "/api/info":
             info = {
-                "apk": str(apk_path),
-                "apkName": apk_path.name,
-                "apkExists": apk_path.exists(),
-                "apkSize": apk_path.stat().st_size if apk_path.exists() else 0,
-                "apkModified": int(apk_path.stat().st_mtime * 1000) if apk_path.exists() else 0,
+                "releases": RELEASES_URL,
+                "repository": GITHUB_REPO,
                 "ips": detect_lan_ips(),
                 "port": self.server.server_port,
             }
             self._send_json(200, info)
-        elif path in ("/app-debug.apk", "/apk"):
-            if path == "/apk":
-                self.send_response(302)
-                self._common_headers()
-                self.send_header("Location", "/app-debug.apk")
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                return
-            self._serve_apk()
+        elif path in ("/app-debug.apk", "/apk", "/releases"):
+            # Старые ссылки на локальный APK перенаправляем в GitHub.
+            self.send_response(302)
+            self._common_headers()
+            self.send_header("Location", RELEASES_URL)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
         elif path == "/health":
             self._send_text(200, "ok")
         elif path == "/favicon.ico":
@@ -453,32 +450,6 @@ class Handler(BaseHTTPRequestHandler):
             append_log(entry)
         self._send_text(204, "")
 
-    def _serve_apk(self) -> None:
-        if not apk_path.exists():
-            self._send_text(
-                404,
-                "APK не найден. Соберите его:\n  ./gradlew assembleDebug\n"
-                f"Ожидался файл: {apk_path}",
-            )
-            return
-        size = apk_path.stat().st_size
-        self.send_response(200)
-        self.send_header("Content-Type", "application/vnd.android.package-archive")
-        self.send_header("Content-Disposition", f'attachment; filename="{apk_path.name}"')
-        self.send_header("Content-Length", str(size))
-        self._common_headers()
-        self.end_headers()
-        try:
-            with apk_path.open("rb") as source:
-                while True:
-                    chunk = source.read(64 * 1024)
-                    if not chunk:
-                        break
-                    self.wfile.write(chunk)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
-
-
 def udp_responder(port: int, http_port: int) -> None:
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -502,16 +473,8 @@ def main() -> int:
     parser.add_argument("--host", default="0.0.0.0", help="HTTP bind address")
     parser.add_argument("--port", type=int, default=8765, help="HTTP port")
     parser.add_argument("--udp-port", type=int, default=8766, help="UDP discovery port")
-    parser.add_argument(
-        "--apk",
-        default=str(ROOT / "app/build/outputs/apk/debug/app-debug.apk"),
-        help="path to debug APK",
-    )
     parser.add_argument("--no-udp", action="store_true", help="disable UDP discovery")
     args = parser.parse_args()
-
-    global apk_path
-    apk_path = Path(args.apk).expanduser().resolve()
 
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     server.daemon_threads = True
@@ -525,12 +488,7 @@ def main() -> int:
 
     ips = detect_lan_ips()
     print("[mesh-log] Сервер запущен", flush=True)
-    print(f"[mesh-log] APK: {apk_path}", flush=True)
-    if apk_path.exists():
-        size_mb = apk_path.stat().st_size / (1024 * 1024)
-        print(f"[mesh-log] APK найден ({size_mb:.1f} МБ)", flush=True)
-    else:
-        print("[mesh-log] APK пока не собран — ссылка вернёт 404", flush=True)
+    print(f"[mesh-log] APK и исходники: {RELEASES_URL}", flush=True)
     print("[mesh-log] Откройте в браузере:", flush=True)
     for ip in ips or ["127.0.0.1"]:
         print(f"           http://{ip}:{args.port}/", flush=True)

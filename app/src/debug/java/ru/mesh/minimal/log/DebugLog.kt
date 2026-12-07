@@ -44,6 +44,7 @@ object DebugLog {
     private var fallbackIndex = 0
 
     fun init(context: Context) {
+        LogFiles.init(context)
         if (started) return
         started = true
         device = buildString {
@@ -65,11 +66,14 @@ object DebugLog {
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {
+                val message = "Uncaught в ${thread.name}: ${error.javaClass.simpleName}: ${error.message}"
+                val stack = error.stackTraceToString()
+                LogFiles.append("E", "CRASH", message, stack)
                 enqueue(
                     level = "E",
                     tag = "CRASH",
-                    message = "Uncaught в ${thread.name}: ${error.javaClass.simpleName}: ${error.message}",
-                    stack = error.stackTraceToString(),
+                    message = message,
+                    stack = stack,
                 )
                 flushBlocking()
             } catch (ignored: Throwable) {
@@ -99,6 +103,7 @@ object DebugLog {
             "D" -> Log.d(TAG, "[$tag] $message")
             else -> Log.i(TAG, "[$tag] $message")
         }
+        LogFiles.append(level, tag, message, stack)
         enqueue(level, tag, message, stack)
     }
 

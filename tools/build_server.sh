@@ -15,29 +15,9 @@ cat > "$OUT/run.sh" <<'SCRIPT'
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-APK="$DIR/app-debug.apk"
-
-if [[ ! -f "$APK" ]]; then
-  for candidate in \
-    "$DIR/../app-debug.apk" \
-    "$DIR/../../app/build/outputs/apk/debug/app-debug.apk"; do
-    if [[ -f "$candidate" ]]; then
-      APK="$candidate"
-      break
-    fi
-  done
-fi
-
-exec python3 "$DIR/log_server.py" --apk "$APK" "$@"
+exec python3 "$DIR/log_server.py" "$@"
 SCRIPT
 chmod +x "$OUT/run.sh"
-
-# Если debug APK уже собран — сразу кладём его в бандл.
-if [[ -f "$ROOT/dist/app-debug.apk" ]]; then
-  cp "$ROOT/dist/app-debug.apk" "$OUT/app-debug.apk"
-elif [[ -f "$ROOT/app/build/outputs/apk/debug/app-debug.apk" ]]; then
-  cp "$ROOT/app/build/outputs/apk/debug/app-debug.apk" "$OUT/app-debug.apk"
-fi
 
 echo
 echo "Сервер собран: $OUT"

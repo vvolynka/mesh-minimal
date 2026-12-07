@@ -20,12 +20,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
@@ -58,10 +60,12 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.json.JSONObject
+import ru.mesh.minimal.BuildConfig
 import ru.mesh.minimal.data.Child
 import ru.mesh.minimal.data.LlmSettings
 import ru.mesh.minimal.data.Session
 import ru.mesh.minimal.data.ThemeMode
+import ru.mesh.minimal.log.LogFiles
 import ru.mesh.minimal.ui.AppState
 import ru.mesh.minimal.ui.MainViewModel
 import ru.mesh.minimal.ui.components.Pill
@@ -86,6 +90,7 @@ fun ProfileScreen(
     var llmBase by remember(llmSettings) { mutableStateOf(llmSettings.baseUrl) }
     var llmModel by remember(llmSettings) { mutableStateOf(llmSettings.model) }
     var llmKeyVisible by remember { mutableStateOf(false) }
+    var logBytes by remember { mutableStateOf(LogFiles.sizeBytes()) }
     val session = (appState as? AppState.Ready)?.session
     val context = LocalContext.current
     val version = remember {
@@ -349,6 +354,85 @@ fun ProfileScreen(
             }
         }
 
+        SectionHeader("Логи")
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(20.dp),
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = if (BuildConfig.DEBUG) {
+                        "Debug-сборка: логи уходят на локальный сервер в Wi-Fi и " +
+                            "сохраняются на устройстве."
+                    } else {
+                        "Release-сборка: логи хранятся только на устройстве и никуда " +
+                            "не отправляются автоматически."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Файл: ${formatLogSize(logBytes)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val ok = runCatching { LogFiles.share(context) }
+                                .getOrDefault(false)
+                            logBytes = LogFiles.sizeBytes()
+                            vm.showMessage(
+                                if (ok) {
+                                    "Открыто меню «Поделиться»"
+                                } else {
+                                    "Не удалось открыть файл логов"
+                                },
+                            )
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            Icons.Outlined.Share,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Поделиться")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            LogFiles.clear()
+                            logBytes = LogFiles.sizeBytes()
+                            vm.showMessage("Логи очищены")
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            Icons.Outlined.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Очистить")
+                    }
+                }
+                if (BuildConfig.DEBUG) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Те же записи принимает tools/log_server.py на ноутбуке.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
         SectionHeader("О приложении")
         Surface(
             modifier = Modifier
@@ -530,6 +614,13 @@ private fun SectionHeader(title: String) {
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+private fun formatLogSize(bytes: Long): String = when {
+    bytes <= 0L -> "пусто"
+    bytes < 1024L -> "$bytes Б"
+    bytes < 1024L * 1024L -> "${bytes / 1024L} КБ"
+    else -> String.format(Locale.US, "%.1f МБ", bytes / (1024.0 * 1024.0))
 }
 
 private fun maskToken(token: String?): String {

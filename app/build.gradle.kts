@@ -18,8 +18,8 @@ android {
         applicationId = "ru.mesh.minimal"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.5"
         resourceConfigurations += listOf("ru")
     }
 
@@ -28,6 +28,10 @@ android {
             buildConfigField("String", "DEBUG_LOG_URL", "\"$debugLogUrl\"")
         }
         release {
+            // Подписываем тем же debug-ключом, что и предыдущие сборки:
+            // так release можно ставить поверх installed debug-версии без
+            // удаления данных. Логи на сервер при этом не отправляются.
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
