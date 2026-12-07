@@ -1,0 +1,16 @@
+# Gradle / Android
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+
+# Build outputs
+dist/*.apk
+dist/server/
+
+# OS / editor
+.DS_Store
+*.swp
